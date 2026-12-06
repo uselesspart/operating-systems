@@ -9,6 +9,9 @@
 #include "channel.h"
 #include "logger.h"
 
+#include <fcntl.h>
+#include <poll.h>
+
 using namespace channel;
 
 const bool Conn::kCreateBeforeFork = true;
@@ -21,7 +24,7 @@ struct PipeSync {
 
 struct Conn::Impl {
     int c2h[2] = {-1, -1};
-    int h2c[2] = {-1, -1}; 
+    int h2c[2] = {-1, -1};
     PipeSync* sync = nullptr;
     pid_t owner = 0;
     bool prepared = false;
@@ -42,6 +45,8 @@ struct Conn::Impl {
 };
 
 Conn::Conn(pid_t id, bool create) : impl_(new Impl) {
+    (void)id;
+    (void)create;
     impl_->owner = getpid();
     signal(SIGPIPE, SIG_IGN);
 
@@ -49,6 +54,10 @@ Conn::Conn(pid_t id, bool create) : impl_(new Impl) {
         Log("conn_pipe", "pipe: %s", strerror(errno));
         return;
     }
+    
+    fcntl(impl_->c2h[1], F_SETFL, O_NONBLOCK);
+    fcntl(impl_->h2c[1], F_SETFL, O_NONBLOCK);
+
     void* p = mmap(nullptr, sizeof(PipeSync), PROT_READ | PROT_WRITE,
                    MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (p == MAP_FAILED) {
@@ -111,9 +120,23 @@ bool Conn::Write(const void* buf, size_t count) {
     const int fd = host ? impl_->h2c[1] : impl_->c2h[1];
     const char* p = static_cast<const char*>(buf);
     size_t sent = 0;
+
+    const long long deadline = NowMs() + kTimeoutSec * 1000;
+    
     while (sent < count) {
         ssize_t n = write(fd, p + sent, count - sent);
         if (n < 0 && errno == EINTR) continue;
+
+        if (n < 0 && errno == EAGAIN) {
+            const long long left = deadline - NowMs();
+            pollfd pfd = {fd, POLLOUT, 0};
+            if (left <= 0 || poll(&pfd, 1, static_cast<int>(left)) <= 0) {
+                Log("conn_pipe", "Write: таймаут, канал переполнен (никто не читает)");
+                return false;
+            }
+            continue;
+        }
+
         if (n <= 0) {
             Log("conn_pipe", "Write: %s", strerror(errno));
             return false;

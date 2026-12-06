@@ -140,6 +140,26 @@ bool testKidPlaysUntilGameOver() {
     return r.hostOk && r.childRc == 0;
 }
 
+bool testWriteToUnreadChannelTimesOut() {
+    using clock = std::chrono::steady_clock;
+    auto r = runPair(
+        [](Conn& c) {
+            Msg m{proto::kNumber, 0};
+            int written = 0;
+            auto t0 = clock::now();
+            while (c.Write(&m, sizeof(m))) ++written;
+            auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - t0).count();
+            std::cout << "  записано сообщений: " << written << ", Write блокировался " << ms << " мс\n";
+            return written > 0 && ms >= 4500 && ms <= 7000;
+        },
+        [](Conn&) {
+            sleep(12);
+            return 0;
+        });
+
+    return r.hostOk && r.childRc == 0;
+}
+
 bool testKidStopsWhenWolfIsSilent() {
     auto r = runPair(
         [](Conn& c) {
@@ -174,6 +194,7 @@ int main() {
         {"testOversizedMessageIsRejected",    testOversizedMessageIsRejected},
         {"testReadTimesOutAfterFiveSeconds",  testReadTimesOutAfterFiveSeconds},
         {"testKidPlaysUntilGameOver",         testKidPlaysUntilGameOver},
+        {"testWriteToUnreadChannelTimesOut",  testWriteToUnreadChannelTimesOut},
         {"testKidStopsWhenWolfIsSilent",      testKidStopsWhenWolfIsSilent},
     };
 
