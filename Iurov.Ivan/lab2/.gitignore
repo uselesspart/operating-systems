@@ -1,4 +1,6 @@
 build/
 build-*/
-host_*
+/host_mq
+/host_fifo
+/host_sock
 *.o
