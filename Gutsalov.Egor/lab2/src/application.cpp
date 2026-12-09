@@ -1,4 +1,5 @@
 #include "chat.hpp"
+#include "chat_history.hpp"
 #include "connection.hpp"
 #include <QApplication>
 #include <QCoreApplication>
@@ -24,13 +25,13 @@ int run_application(int argc, char** argv, bool headless, const std::string& tit
     if (headless) application = std::make_unique<QCoreApplication>(argc, argv);
     else application = std::make_unique<QApplication>(argc, argv);
     std::unique_ptr<QWidget> window;
-    QPlainTextEdit* history = nullptr;
+    ChatHistory* history = nullptr;
     QLabel* status = nullptr;
     auto drain = [&] {
         for (const auto& event : events.take()) {
-            std::cout << event << std::endl;
-            if (history) history->appendPlainText(QString::fromStdString(event));
-            if (status && !event.starts_with("MSG ")) status->setText(QString::fromStdString(event));
+            std::cout << event.text << std::endl;
+            if (history) history->append(event);
+            if (status && event.sequence == 0) status->setText(QString::fromStdString(event.text));
         }
     };
     if (!headless) {
@@ -39,10 +40,7 @@ int run_application(int argc, char** argv, bool headless, const std::string& tit
         window->resize(850, 550);
         auto* layout = new QVBoxLayout(window.get());
         layout->addWidget(new QLabel(QString::fromStdString(title), window.get()));
-        history = new QPlainTextEdit(window.get());
-        history->setReadOnly(true);
-        history->setMaximumBlockCount(5000);
-        history->setObjectName("history");
+        history = new ChatHistory(window.get());
         layout->addWidget(history);
         auto* row = new QHBoxLayout();
         auto* recipient = new QLineEdit("-1", window.get());

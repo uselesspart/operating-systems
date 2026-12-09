@@ -28,13 +28,20 @@ Message decode(const std::string& bytes);
 bool visible_to(const Message& message, int participant);
 std::string display(const Message& message);
 
+struct Event {
+    std::string text;
+    std::int64_t timestamp = 0;
+    std::uint64_t sequence = 0; // 0: status; nonzero: chat message.
+};
+
 class Events {
 public:
     void push(std::string text);
-    std::vector<std::string> take();
+    void push(const Message& message);
+    std::vector<Event> take();
 private:
     std::mutex mutex_;
-    std::vector<std::string> messages_;
+    std::vector<Event> messages_;
 };
 
 struct Options {

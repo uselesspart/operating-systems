@@ -46,6 +46,12 @@ int main() {
         for (auto& thread : threads) thread.join();
         check(events.take().size() == 800, "concurrent event queue");
         check(events.take().empty(), "event drain");
+        const chat::Message event_message{7, chat::now_ns() - 6'000'000'000LL, 123, -1, "delayed"};
+        events.push(event_message);
+        const auto message_events = events.take();
+        check(message_events.size() == 1 && message_events.front().text == chat::display(event_message) &&
+              message_events.front().timestamp == event_message.timestamp && message_events.front().sequence == 7,
+              "message event preserves original send time and delivery ID");
         char program[] = "client", help[] = "--help", bad[] = "-1", pid[] = "12345", headless[] = "--headless";
         char* args[] = {program, pid, headless};
         check(chat::options(3, args, true).host == 12345 && chat::options(3, args, true).headless, "client options");

@@ -43,15 +43,13 @@ struct Server::Impl {
         Clock::time_point activity = Clock::now();
         std::deque<Message> outgoing; // guarded by Impl::mutex
     };
-    struct Pending { Message message; Clock::time_point arrival; };
     Events& events;
     std::atomic<bool> stop{false};
     std::thread dispatcher;
     std::mutex mutex;
     std::map<int, std::shared_ptr<Peer>> peers;
-    std::vector<Pending> pending;
+    std::vector<Message> pending;
     std::uint64_t sequence = 0;
-    std::int64_t last_timestamp = 0;
     std::string directory = session_path(getpid());
 
     explicit Impl(Events& output) : events(output) {
@@ -68,9 +66,6 @@ struct Server::Impl {
         message.sender = sender;
         message.sequence = 0;
         validate(message);
-        const auto now = now_ns();
-        if (message.timestamp < now - 5'000'000'000LL || message.timestamp > now + 1'000'000'000LL)
-            throw std::runtime_error("Message timestamp outside allowed window");
         std::lock_guard lock(mutex);
         if (pending.size() >= 4096) throw std::runtime_error("Host queue is full");
         if (sender != 0) {
@@ -78,7 +73,7 @@ struct Server::Impl {
             if (it == peers.end()) throw std::runtime_error("Client disconnected");
             it->second->activity = Clock::now();
         }
-        pending.push_back({std::move(message), Clock::now()});
+        pending.push_back(std::move(message));
     }
     // sequence == 0 is reserved for server status notifications on the wire.
     void notify_locked(const std::string& text, int recipient = -1) {
@@ -142,23 +137,16 @@ struct Server::Impl {
     void dispatch() {
         std::lock_guard lock(mutex);
         const auto now = Clock::now();
-        std::stable_sort(pending.begin(), pending.end(), [](const Pending& left, const Pending& right) {
-            return left.message.timestamp < right.message.timestamp;
+        std::stable_sort(pending.begin(), pending.end(), [](const Message& left, const Message& right) {
+            return left.timestamp < right.timestamp;
         });
-        while (!pending.empty() && now - pending.front().arrival >= std::chrono::milliseconds(150)) {
-            auto message = std::move(pending.front().message);
-            pending.erase(pending.begin());
-            if (message.timestamp < last_timestamp) {
-                notify_locked("rejected late message", message.sender);
-                continue;
-            }
+        for (auto& message : pending) {
             if (message.recipient > 0 && (!peers.contains(message.recipient) || !peers.at(message.recipient)->connected)) {
                 notify_locked("unknown recipient " + std::to_string(message.recipient), message.sender);
                 continue;
             }
-            last_timestamp = message.timestamp;
             message.sequence = ++sequence;
-            if (visible_to(message, 0)) events.push(display(message));
+            if (visible_to(message, 0)) events.push(message);
             for (auto& [pid, peer] : peers) {
                 if (!peer->connected || peer->done || !visible_to(message, pid)) continue;
                 if (peer->outgoing.size() >= 256) {
@@ -167,6 +155,7 @@ struct Server::Impl {
                 } else peer->outgoing.push_back(message);
             }
         }
+        pending.clear();
         for (auto& [pid, peer] : peers) {
             if (!peer->done && !peer->stop && now - peer->activity >= std::chrono::seconds(60)) {
                 peer->stop = true;
@@ -254,8 +243,10 @@ struct Client::Impl {
                 while (!stop) {
                     if (sigtimedwait(&termination, nullptr, &immediate) >= 0) { stop = true; break; }
                     Message message;
-                    if (channel.read(message, stop))
-                        events.push(message.sequence == 0 ? "STATUS " + message.text : display(message));
+                    if (channel.read(message, stop)) {
+                        if (message.sequence == 0) events.push("STATUS " + message.text);
+                        else events.push(message);
+                    }
                 }
             } catch (const std::exception& error) {
                 if (!stop) events.push(std::string("ERROR disconnected ") + error.what());

@@ -11,7 +11,7 @@ import unittest
 
 BIN = Path(sys.argv[1])
 MODE = sys.argv[2]
-sys.argv[1:] = []
+del sys.argv[1:3]
 
 
 class Process:
@@ -54,6 +54,13 @@ class Process:
                     if predicate(line):
                         return line
             if self.process.poll() is not None:
+                # Short-lived test peers may exit just before their reader drains stdout.
+                for thread in self.threads:
+                    thread.join(0.5)
+                with self.lock:
+                    for line in self.lines:
+                        if predicate(line):
+                            return line
                 break
             time.sleep(0.02)
         raise AssertionError(f"PID {self.pid}: expected output; stdout={self.lines}, stderr={self.errors}")
@@ -123,6 +130,61 @@ class Components(unittest.TestCase):
             self.hosts.append(process)
         return process.ready()
 
+    def delayed_peer(self, host, timestamp, recipient, delay_ms, text):
+        peer = Process(f"lab2_delayed_peer_{MODE}", host.pid, timestamp, recipient, delay_ms, text)
+        self.processes.append(peer)
+        return peer.ready()
+
+    @unittest.skipIf(MODE == "idle", "normal transport suite")
+    def test_delayed_broadcast(self):
+        host = self.start("host")
+        clients = [self.start("client", host=host) for _ in range(2)]
+        timestamp = time.time_ns()
+        delayed = self.delayed_peer(host, timestamp, -1, 1000, "earlier delayed broadcast")
+        host.send("later broadcast")
+        for participant in [host, *clients]:
+            participant.message("later broadcast")
+        # Prove the later message has already been displayed before the older one arrives.
+        self.assertFalse(any(line.endswith(" earlier delayed broadcast") for line in host.messages()))
+        for participant in [host, *clients, delayed]:
+            line = participant.message("earlier delayed broadcast")
+            self.assertEqual(int(line.split()[2]), timestamp)
+            self.assertEqual(sum(m.endswith(" earlier delayed broadcast") for m in participant.messages()), 1)
+        later = host.message("later broadcast")
+        earlier = host.message("earlier delayed broadcast")
+        self.assertLess(int(earlier.split()[2]), int(later.split()[2]))
+        self.assertGreater(int(earlier.split()[1]), int(later.split()[1]))
+        self.assertEqual(delayed.process.wait(5), 0)
+        clients[0].send("after delayed message")
+        host.message("after delayed message")
+
+    @unittest.skipIf(MODE == "idle", "normal transport suite")
+    def test_delayed_private_message(self):
+        host = self.start("host")
+        recipient = self.start("client", host=host)
+        bystander = self.start("client", host=host)
+        timestamp = time.time_ns()
+        delayed = self.delayed_peer(host, timestamp, recipient.pid, 1000, "delayed private message")
+        host.send("later public message")
+        for participant in [host, recipient, bystander]:
+            participant.message("later public message")
+        recipient.message("delayed private message")
+        delayed.message("delayed private message")
+        self.assertEqual(delayed.process.wait(5), 0)
+        time.sleep(0.2)
+        for participant in [host, bystander]:
+            self.assertFalse(any(line.endswith(" delayed private message") for line in participant.messages()))
+
+    @unittest.skipIf(MODE == "idle", "normal transport suite")
+    def test_message_age_does_not_disconnect_client(self):
+        host = self.start("host")
+        timestamp = time.time_ns() - 6_000_000_000
+        delayed = self.delayed_peer(host, timestamp, -1, 0, "older than five seconds")
+        for participant in [host, delayed]:
+            line = participant.message("older than five seconds")
+            self.assertEqual(int(line.split()[2]), timestamp)
+        self.assertEqual(delayed.process.wait(5), 0)
+
     @unittest.skipIf(MODE == "idle", "normal transport suite")
     def test_chat_and_lifecycle(self):
         host = self.start("host")
@@ -167,9 +229,8 @@ class Components(unittest.TestCase):
                 participant.message(f"parallel-{i}")
             messages = participant.messages()
             sequences = [int(line.split()[1]) for line in messages]
-            stamps = [int(line.split()[2]) for line in messages]
             self.assertEqual(sequences, sorted(set(sequences)))
-            self.assertEqual(stamps, sorted(stamps))
+            # stdout is the delivery log; chronological GUI history is tested by lab2.history.
         orders = [[line for line in p.messages() if " parallel-" in line] for p in [host, *clients]]
         self.assertTrue(all(order == orders[0] for order in orders))
         clients[2].send("/quit")

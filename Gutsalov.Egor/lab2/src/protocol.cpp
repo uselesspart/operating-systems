@@ -43,11 +43,15 @@ std::string display(const Message& m) {
 }
 void Events::push(std::string text) {
     std::lock_guard lock(mutex_);
-    messages_.push_back(std::move(text));
+    messages_.push_back({std::move(text), now_ns(), 0});
 }
-std::vector<std::string> Events::take() {
+void Events::push(const Message& message) {
     std::lock_guard lock(mutex_);
-    std::vector<std::string> result;
+    messages_.push_back({display(message), message.timestamp, message.sequence});
+}
+std::vector<Event> Events::take() {
+    std::lock_guard lock(mutex_);
+    std::vector<Event> result;
     result.swap(messages_);
     return result;
 }
