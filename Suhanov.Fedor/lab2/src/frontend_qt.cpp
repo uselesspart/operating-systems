@@ -11,11 +11,15 @@
 #include <QMetaObject>
 #include <QPushButton>
 #include <QShortcut>
+#include <QScrollBar>
+#include <QStringList>
 #include <QStatusBar>
 #include <QTextEdit>
 #include <QVBoxLayout>
 #include <thread>
 #include <iostream>
+#include <map>
+#include <tuple>
 #include <unistd.h>
 
 namespace application {
@@ -29,9 +33,28 @@ class ChatWindow final : public QMainWindow {
     std::unique_ptr<Client> client_;
     std::jthread bootstrap_;
     bool failed_ = false;
+    using HistoryKey = std::tuple<std::int64_t, int, std::uint64_t>;
+    std::multimap<HistoryKey, QString> history_items_;
+    std::uint64_t local_event_ = 0;
 
+    void insert_history(const HistoryKey& key, const QString& text) {
+        const bool at_end = history_items_.empty() || key >= history_items_.rbegin()->first;
+        history_items_.emplace(key, text);
+        if (history_items_.size() > 5000) { history_items_.erase(history_items_.begin()); }
+        if (at_end) {
+            history_->append(text.toHtmlEscaped());
+        } else {
+            auto* scroll = history_->verticalScrollBar();
+            const int position = scroll->value();
+            const bool bottom = position == scroll->maximum();
+            QStringList lines;
+            for (const auto& item : history_items_) { lines.push_back(item.second); }
+            history_->setPlainText(lines.join('\n'));
+            scroll->setValue(bottom ? scroll->maximum() : position);
+        }
+    }
     void append(const QString& text) {
-        history_->append(text.toHtmlEscaped());
+        insert_history({monotonic_ns(), 0, ++local_event_}, text);
     }
     void event(const Event& value) {
         const auto& packet = value.packet;
@@ -41,7 +64,8 @@ class ChatWindow final : public QMainWindow {
         case EventKind::Message: {
             const auto target = packet.recipient ? QString::number(packet.recipient) : QStringLiteral("всем");
             const auto time = QDateTime::fromMSecsSinceEpoch(packet.time_ms).toString("HH:mm:ss.zzz");
-            append(QString("%1  #%2  %3 → %4: %5").arg(time).arg(packet.sequence)
+            insert_history({packet.sent_ns, packet.sender, packet.sequence},
+                QString("%1  #%2  %3 → %4: %5").arg(time).arg(packet.sequence)
                 .arg(name, target, QString::fromStdString(packet.text)));
             break;
         }

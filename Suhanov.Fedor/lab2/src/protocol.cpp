@@ -2,6 +2,7 @@
 #include "ipc.hpp"
 #include "events.hpp"
 #include <cctype>
+#include <ctime>
 
 namespace application {
 namespace {
@@ -35,9 +36,10 @@ void string(Bytes& bytes, const std::string& value) {
 } // namespace
 Bytes encode(const Packet& packet) {
     if (packet.name.size() > 32 || packet.text.size() > 2048) { throw Error("Packet string too long"); }
-    Bytes bytes{'P', 'N', 1, static_cast<std::uint8_t>(packet.kind)};
+    Bytes bytes{'P', 'N', 2, static_cast<std::uint8_t>(packet.kind)};
     number(bytes, packet.sequence, 8);
     number(bytes, static_cast<std::uint64_t>(packet.time_ms), 8);
+    number(bytes, static_cast<std::uint64_t>(packet.sent_ns), 8);
     number(bytes, static_cast<std::uint32_t>(packet.sender), 4);
     number(bytes, static_cast<std::uint32_t>(packet.recipient), 4);
     string(bytes, packet.name);
@@ -47,7 +49,7 @@ Bytes encode(const Packet& packet) {
 Packet decode(std::span<const std::uint8_t> bytes) {
     if (bytes.size() > max_packet) { throw Error("Packet too large"); }
     Reader reader(bytes);
-    if (reader.number(1) != 'P' || reader.number(1) != 'N' || reader.number(1) != 1) {
+    if (reader.number(1) != 'P' || reader.number(1) != 'N' || reader.number(1) != 2) {
         throw Error("Unknown protocol/version");
     }
     const auto kind = reader.number(1);
@@ -56,6 +58,7 @@ Packet decode(std::span<const std::uint8_t> bytes) {
     packet.kind = static_cast<Kind>(kind);
     packet.sequence = reader.number(8);
     packet.time_ms = static_cast<std::int64_t>(reader.number(8));
+    packet.sent_ns = static_cast<std::int64_t>(reader.number(8));
     const auto sender = reader.number(4);
     const auto recipient = reader.number(4);
     if (sender > 0x7fffffff || recipient > 0x7fffffff) { throw Error("Invalid participant PID"); }
@@ -83,6 +86,11 @@ void validate_text(const std::string& text) {
 std::int64_t now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
+}
+std::int64_t monotonic_ns() {
+    timespec time{};
+    if (clock_gettime(CLOCK_MONOTONIC, &time) < 0) { system_error("clock_gettime(CLOCK_MONOTONIC)"); }
+    return static_cast<std::int64_t>(time.tv_sec) * 1000000000 + time.tv_nsec;
 }
 void notify(const EventSink& sink, EventKind kind, const std::string& text, const Packet& packet) {
     if (sink) { sink(Event{kind, packet, text}); }

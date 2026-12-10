@@ -2,7 +2,8 @@
 all:
 	./build.sh $(CMAKE_ARGS)
 test:
-	ctest --test-dir build --output-on-failure --no-tests=error
+	xvfb-run -a python3 tests/integration.py --bin-dir build/bin --transport sock
+	xvfb-run -a python3 tests/integration.py --bin-dir build/bin --transport fifo
 test-idle:
 	xvfb-run -a python3 tests/integration.py --bin-dir build/bin --transport sock --idle
 	xvfb-run -a python3 tests/integration.py --bin-dir build/bin --transport fifo --idle

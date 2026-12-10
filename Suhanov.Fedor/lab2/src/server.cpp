@@ -76,10 +76,9 @@ struct Server::Impl {
     std::set<int> pending_pids;
     std::mutex watch_mutex;
     std::map<int, std::shared_ptr<Session>> watched;
-    // Only the dispatcher accesses the registry and assigns message order.
+    // Only the dispatcher accesses the registry and assigns delivery IDs.
     std::map<int, std::shared_ptr<Session>> clients;
     std::uint64_t sequence = 0;
-    std::int64_t last_time = 0;
 
     Impl(ServerConfig value, EventSink callback) : config(std::move(value)), sink(std::move(callback)) {}
     ~Impl() {
@@ -181,11 +180,9 @@ struct Server::Impl {
             else { notify(sink, EventKind::Error, failure.text); }
             return;
         }
-        // The host commits a send here: one clock, monotonic timestamps and a
-        // sequence shared by every participant. Client clocks are not trusted.
+        // Delivery IDs identify packets; chronology is determined by the
+        // original sender's sent_ns, including packets arriving late.
         packet.sequence = ++sequence;
-        packet.time_ms = std::max(now_ms(), last_time + 1);
-        last_time = packet.time_ms;
         if (packet.recipient == 0) { broadcast(packet); }
         else {
             if (work.session) { deliver(work.session, packet); }
@@ -282,6 +279,9 @@ struct Server::Impl {
                 if (packet.kind == Kind::Leave) { break; }
                 if (packet.kind != Kind::Chat) { throw Error("Unexpected client packet"); }
                 validate_text(packet.text);
+                if (packet.sent_ns <= 0 || packet.sent_ns > monotonic_ns() || packet.time_ms <= 0) {
+                    throw Error("Invalid send timestamp");
+                }
                 session->last_sent = steady_ms();
                 enqueue({Operation::Chat, session, std::move(packet), {}});
             }
@@ -358,6 +358,8 @@ void Server::post_message(const std::string& text, int recipient) {
     validate_text(text);
     if (recipient < 0) { throw Error("Invalid recipient PID"); }
     Packet packet;
+    packet.sent_ns = monotonic_ns();
+    packet.time_ms = now_ms();
     packet.text = text;
     packet.recipient = recipient;
     impl_->enqueue({Operation::Chat, {}, std::move(packet), {}});

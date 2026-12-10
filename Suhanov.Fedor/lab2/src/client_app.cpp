@@ -136,6 +136,8 @@ void Client::post_message(const std::string& text, int recipient) {
     if (recipient < 0) { throw Error("Invalid recipient PID"); }
     Packet packet;
     packet.sender = impl_->pid;
+    packet.sent_ns = monotonic_ns();
+    packet.time_ms = now_ms();
     packet.recipient = recipient;
     packet.text = text;
     {

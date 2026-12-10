@@ -224,6 +224,44 @@ def exercise(bin_dir, code, idle):
         for participant in (host, alice, bob):
             assert "secret-self" not in participant.history()
 
+        # Hold Alice's outgoing channel after the GUI queues/stamps her message.
+        # Later messages reach the host first; history must still use send time.
+        libc = ctypes.CDLL(None, use_errno=True)
+        libc.sem_open.restype = ctypes.c_void_p
+        libc.sem_open.argtypes = [ctypes.c_char_p, ctypes.c_int]
+        for function in (libc.sem_wait, libc.sem_post, libc.sem_close):
+            function.argtypes = [ctypes.c_void_p]
+            function.restype = ctypes.c_int
+        for recipient in (0, bob.pid):
+            name = f"/pn{code}_{host.pid}_{alice.pid}h_s".encode()
+            sem = libc.sem_open(name, 0)
+            assert sem not in (None, ctypes.c_void_p(-1).value)
+            assert libc.sem_wait(sem) == 0
+            early = f"sent-earlier-delivered-later-{recipient}"
+            late = f"sent-later-delivered-first-{recipient}"
+            try:
+                held_at = time.monotonic()
+                alice.send(early, recipient)
+                alice.history()  # Process GUI input before the other sender runs.
+                host.send(late)
+                bob.wait(": " + late)
+                assert early not in bob.history(), "Outgoing channel was not held"
+                assert time.monotonic() - held_at < 4.5
+            finally:
+                assert libc.sem_post(sem) == 0
+                assert libc.sem_close(sem) == 0
+            recipients = processes if recipient == 0 else (alice, bob)
+            for participant in recipients:
+                history = participant.wait(": " + early)
+                assert history.index(early) < history.index(late), history
+                # The earlier packet has a larger delivery ID: arrival was reversed.
+                messages = participant.messages()
+                early_id = next(int(re.search(r"#(\d+)", m)[1]) for m in messages if early in m)
+                late_id = next(int(re.search(r"#(\d+)", m)[1]) for m in messages if late in m)
+                assert early_id > late_id
+            if recipient:
+                assert early not in host.history() and early not in carol.history()
+
         for index in range(4):
             for sender, participant in enumerate(processes):
                 participant.send(f"ordered-{sender}-{index}")
@@ -232,7 +270,8 @@ def exercise(bin_dir, code, idle):
             participant.wait(": ordered-3-3")
             messages = participant.messages()
             numbers = [int(re.search(r"#(\d+)", message)[1]) for message in messages]
-            assert all(a < b for a, b in zip(numbers, numbers[1:])), numbers
+            assert len(set(numbers)) == len(numbers), numbers
+            # Delivery IDs can be non-monotonic in chronological GUI history.
             ordered.append([message for message in messages if ": ordered-" in message])
         assert len(ordered[0]) == 16 and all(messages == ordered[0] for messages in ordered)
 
