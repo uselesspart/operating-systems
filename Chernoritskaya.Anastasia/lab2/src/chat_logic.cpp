@@ -27,16 +27,14 @@ std::vector<std::string> ChatLogic::routeMessage(const ChatMessage& msg) {
     return targets;
 }
 
-bool ChatLogic::isInactive(const std::string& name,
-                           std::chrono::system_clock::time_point now) const {
+bool ChatLogic::isInactive(const std::string& name, std::chrono::system_clock::time_point now) const {
     if (name == "host") return false;
     auto it = m_lastActivity.find(name);
     if (it == m_lastActivity.end()) return false;
-    return std::chrono::duration_cast<std::chrono::seconds>(now - it->second).count() > 60;
+    return now - it->second > std::chrono::seconds(60);
 }
 
-void ChatLogic::updateActivity(const std::string& name,
-                               std::chrono::system_clock::time_point now) {
+void ChatLogic::updateActivity(const std::string& name, std::chrono::system_clock::time_point now) {
     m_lastActivity[name] = now;
 }
 
@@ -46,4 +44,16 @@ std::vector<std::string> ChatLogic::getTimedOutParticipants(
     for (const auto& kv : m_lastActivity)
         if (isInactive(kv.first, now)) result.push_back(kv.first);
     return result;
+}
+
+void ChatLogic::addMessage(const ChatMessage& msg) {
+    auto position = std::upper_bound(
+        m_messages.begin(),  
+        m_messages.end(),    
+        msg,
+        [](const ChatMessage& a, const ChatMessage& b) {
+            return a.timestamp < b.timestamp;
+        }
+    );
+    m_messages.insert(position, msg);
 }

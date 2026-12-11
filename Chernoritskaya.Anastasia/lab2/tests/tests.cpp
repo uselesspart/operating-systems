@@ -107,3 +107,33 @@ TEST(ChatLogic, BroadcastEmptyChat) {
     auto t = l.routeMessage(m);
     EXPECT_TRUE(t.empty()); // Некому отправлять
 }
+
+TEST(ChatLogic, MessageOrderByTimestamp) {
+    ChatLogic l;
+    auto t0 = system_clock::now();
+    ChatMessage first{"host","","First",t0};
+    ChatMessage second{"client","","Second",t0 + seconds(1)};
+    ChatMessage third{"host","","Third",t0 + seconds(2)};
+    l.addMessage(third);
+    l.addMessage(first);
+    l.addMessage(second);
+
+    const auto& messages = l.messages();
+    ASSERT_EQ(messages.size(), 3u);
+    EXPECT_EQ(messages[0].content, "First");
+    EXPECT_EQ(messages[1].content, "Second");
+    EXPECT_EQ(messages[2].content, "Third");
+}
+
+TEST(ChatLogic, EqualTimestampOrder) {
+    ChatLogic l;
+    auto t0 = system_clock::now();
+
+    l.addMessage({"host","","First",t0});
+    l.addMessage({"client","","Second",t0});
+
+    const auto& messages = l.messages();
+    ASSERT_EQ(messages.size(), 2u);
+    EXPECT_EQ(messages[0].content, "First");
+    EXPECT_EQ(messages[1].content, "Second");
+}

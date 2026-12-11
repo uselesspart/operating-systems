@@ -6,30 +6,78 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 add_compile_options(-Wall -Werror)
 
 find_package(Qt6 COMPONENTS Widgets QUIET)
-if (NOT Qt6_FOUND)
+
+if (Qt6_FOUND)
+    set(QT_WIDGETS_TARGET Qt6::Widgets)
+else()
     find_package(Qt5 5.15 REQUIRED COMPONENTS Widgets)
+    set(QT_WIDGETS_TARGET Qt5::Widgets)
 endif()
 
+find_package(Threads REQUIRED)
+
+# Автоматический поиск исходных файлов.
+# GLOB_RECURSE - поиск файлов в указанном каталоге и всех его подкаталогах
+# CONFIGURE_DEPENDS - проверка изменения списка файлов при последующих сборках.
+file(GLOB_RECURSE ALL_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
+)
+
+set(COMMON_SOURCES ${ALL_SOURCES})
+
+list(FILTER COMMON_SOURCES EXCLUDE REGEX
+    "/(host|client)\\.cpp$"
+)
+
+# Исключаем реализации IPC из общей библиотеки.
+list(FILTER COMMON_SOURCES EXCLUDE REGEX
+    "/conn_[^/]+\\.cpp$"
+)
+
 # Библиотека логики
-add_library(chat_logic STATIC src/chat_logic.cpp)
+add_library(chat_logic STATIC ${COMMON_SOURCES})
 target_include_directories(chat_logic PUBLIC include)
+target_link_libraries(chat_logic PUBLIC Threads::Threads)
 
-# Соединения
-add_library(conn_mq STATIC src/conn_mq.cpp)
-add_library(conn_fifo STATIC src/conn_fifo.cpp)
-add_library(conn_sock STATIC src/conn_sock.cpp)
-foreach(c conn_mq conn_fifo conn_sock)
-    target_include_directories(${c} PUBLIC include)
-    target_link_libraries(${c} PUBLIC chat_logic rt)
-endforeach()
+# Создаём отдельный список реализаций IPC.
+set(CONN_SOURCES ${ALL_SOURCES})
 
-# Сборка хостов и клиентов
-foreach(code mq fifo sock)
+# Оставляем только файлы conn_*.cpp.
+list(FILTER CONN_SOURCES INCLUDE REGEX
+    "/conn_[^/]+\\.cpp$"
+)
+
+# Перебираем найденные реализации IPC.
+foreach(source IN LISTS CONN_SOURCES)
+    get_filename_component(name "${source}" NAME_WE)
+    string(REGEX REPLACE "^conn_" "" code "${name}")
+
+    # Создаём отдельную библиотеку реализации IPC.
+    add_library(${name} STATIC "${source}")
+    target_include_directories(${name} PUBLIC include)
+
+    target_link_libraries(${name}
+        PUBLIC
+        chat_logic
+        rt
+        Threads::Threads
+    )
+
     add_executable(host_${code} src/host.cpp)
-    target_link_libraries(host_${code} PRIVATE conn_${code} Qt::Widgets)
+
+    target_link_libraries(host_${code}
+        PRIVATE
+        ${name}
+        ${QT_WIDGETS_TARGET}
+    )
 
     add_executable(client_${code} src/client.cpp)
-    target_link_libraries(client_${code} PRIVATE conn_${code})
+
+    target_link_libraries(client_${code}
+        PRIVATE
+        ${name}
+    )
+
 endforeach()
 
 # Тесты
@@ -46,9 +94,11 @@ FetchContent_MakeAvailable(googletest)
 
 enable_testing()
 
-add_executable(unit_tests
-    tests/tests.cpp
+file(GLOB_RECURSE TEST_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp"
 )
+
+add_executable(unit_tests ${TEST_SOURCES})
 
 target_link_libraries(unit_tests
     PRIVATE
