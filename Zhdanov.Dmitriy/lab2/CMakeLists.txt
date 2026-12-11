@@ -23,10 +23,23 @@ else()
 endif()
 find_package(Threads REQUIRED)
 
-add_library(chat_common STATIC
-    protocol.cpp
-    sem.cpp
-)
+file(GLOB ROOT_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
+set(COMMON_SOURCES)
+foreach(SOURCE ${ROOT_SOURCES})
+    get_filename_component(SOURCE_NAME ${SOURCE} NAME)
+    if(SOURCE_NAME MATCHES "^conn_")
+        continue()
+    endif()
+    if(SOURCE_NAME STREQUAL "host.cpp" OR SOURCE_NAME STREQUAL "client.cpp")
+        continue()
+    endif()
+    if(SOURCE_NAME STREQUAL "chat_server.cpp" OR SOURCE_NAME STREQUAL "main_window.cpp")
+        continue()
+    endif()
+    list(APPEND COMMON_SOURCES ${SOURCE})
+endforeach()
+
+add_library(chat_common STATIC ${COMMON_SOURCES})
 target_include_directories(chat_common PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(chat_common PUBLIC Threads::Threads)
 
@@ -85,6 +98,10 @@ if(CHAT_BUILD_TESTS)
     add_executable(test_semaphore tests/unit/test_semaphore.cpp)
     target_link_libraries(test_semaphore PRIVATE chat_common)
     add_test(NAME unit_semaphore COMMAND test_semaphore)
+
+    add_executable(test_chat_log tests/unit/test_chat_log.cpp)
+    target_link_libraries(test_chat_log PRIVATE chat_common)
+    add_test(NAME unit_chat_log COMMAND test_chat_log)
 
     add_executable(test_chat_server_mq
         tests/unit/test_chat_server.cpp

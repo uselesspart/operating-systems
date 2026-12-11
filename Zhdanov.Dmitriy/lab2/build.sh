@@ -13,7 +13,8 @@ else
 fi
 cmake --build "$BUILD_DIR" -j
 
-rm -f host_* client_*
+find . -maxdepth 1 -type f -name 'host_*' ! -name '*.cpp' ! -name '*.h' -delete
+find . -maxdepth 1 -type f -name 'client_*' ! -name '*.cpp' ! -name '*.h' -delete
 find "$BUILD_DIR" -maxdepth 1 -type f -name 'host_*' -exec cp {} . \;
 find "$BUILD_DIR" -maxdepth 1 -type f -name 'client_*' -exec cp {} . \;
 echo "Готово: $(pwd)"

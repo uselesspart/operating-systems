@@ -71,6 +71,13 @@ int main() {
         if (message.type != MessageType::General || std::string(message.text) != "проверка") {
             _exit(5);
         }
+        Message leave {};
+        if (!client.read(&leave, sizeof leave)) {
+            _exit(6);
+        }
+        if (leave.type != MessageType::Leave) {
+            _exit(7);
+        }
         _exit(0);
     }
 

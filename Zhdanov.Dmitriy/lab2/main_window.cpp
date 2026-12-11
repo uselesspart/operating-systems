@@ -6,12 +6,14 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QStatusBar>
+#include <QTextCursor>
 #include <QTextEdit>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QtGlobal>
 #include <iostream>
+#include <string>
 #include <unistd.h>
 
 MainWindow::MainWindow(Conn& conn, int clientPid, QWidget* parent)
@@ -50,7 +52,7 @@ MainWindow::MainWindow(Conn& conn, int clientPid, QWidget* parent)
     server_ = new ChatServer(conn, clientPid, this);
     connect(sendButton_, &QPushButton::clicked, this, &MainWindow::sendMessage);
     connect(input_, &QLineEdit::returnPressed, this, &MainWindow::sendMessage);
-    connect(server_, &ChatServer::messageReceived, this, &MainWindow::appendLine);
+    connect(server_, &ChatServer::messageArrived, this, &MainWindow::addMessage);
     connect(server_, &ChatServer::clientLeft, this, &MainWindow::clientLeft);
     connect(server_, &ChatServer::sendFailed, this, &MainWindow::sendFailed);
 
@@ -58,10 +60,8 @@ MainWindow::MainWindow(Conn& conn, int clientPid, QWidget* parent)
     connect(idleTimer_, &QTimer::timeout, this, &MainWindow::checkIdle);
     idleTimer_->start(1000);
 
-    chat_->append("[система] клиент присоединился");
     statusBar()->showMessage(QString("Клиент присоединился (pid %1)").arg(clientPid));
-    server_->start();
-}
+    server_->start();}
 
 MainWindow::~MainWindow() {
     if (server_ != nullptr) {
@@ -92,9 +92,19 @@ void MainWindow::sendMessage() {
     }
 }
 
-void MainWindow::appendLine(const QString& line) {
-    chat_->append(line);
+void MainWindow::addMessage(const QString& line, qint64 timestamp, int senderId,
+                            unsigned int sequence) {
+    log_.add(timestamp, senderId, sequence, line.toStdString());
+    renderChat();
     std::cout << line.toStdString() << std::endl;
+}
+
+void MainWindow::renderChat() {
+    chat_->clear();
+    for (const std::string& line : log_.lines()) {
+        chat_->append(QString::fromStdString(line));
+    }
+    chat_->moveCursor(QTextCursor::End);
 }
 
 void MainWindow::clientLeft(const QString& reason) {

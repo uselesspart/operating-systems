@@ -1,5 +1,6 @@
 #pragma once
 
+#include "chat_log.h"
 #include "chat_server.h"
 
 #include <QMainWindow>
@@ -23,13 +24,16 @@ protected:
 
 private slots:
     void sendMessage();
-    void appendLine(const QString& line);
+    void addMessage(const QString& line, qint64 timestamp, int senderId, unsigned int sequence);
     void clientLeft(const QString& reason);
     void sendFailed(const QString& reason);
     void checkIdle();
 
 private:
+    void renderChat();
+
     ChatServer* server_;
+    ChatLog log_;
     QTextEdit* chat_;
     QLineEdit* input_;
     QComboBox* recipient_;

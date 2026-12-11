@@ -31,8 +31,13 @@ void ChatServer::start() {
 }
 
 void ChatServer::stop() {
+    bool wasConnected = connected_.exchange(false);
     running_ = false;
-    connected_ = false;
+    if (wasConnected) {
+        Message leave = makeMessage(MessageType::Leave, static_cast<int>(getpid()), kHostId,
+                                    kClientId, ++sequence_, "");
+        conn_.write(&leave, sizeof leave);
+    }
     conn_.stop();
     if (reader_.joinable()) {
         reader_.join();
@@ -68,7 +73,8 @@ bool ChatServer::sendMessage(MessageType type, std::uint32_t recipient, const QS
         emit clientLeft("связь с клиентом потеряна: " + reason);
         return false;
     }
-    emit messageReceived(QString::fromStdString(formatMessage(message)));
+    emit messageArrived(QString::fromStdString(formatMessage(message)), message.timestamp,
+                        static_cast<int>(message.senderId), message.sequence);
     return true;
 }
 
@@ -125,7 +131,9 @@ void ChatServer::readLoop() {
             return;
         }
         if (message.type == MessageType::General || message.type == MessageType::Private) {
-            emit messageReceived(QString::fromStdString(formatMessage(message)));
+            emit messageArrived(QString::fromStdString(formatMessage(message)),
+                                message.timestamp, static_cast<int>(message.senderId),
+                                message.sequence);
         }
     }
 }

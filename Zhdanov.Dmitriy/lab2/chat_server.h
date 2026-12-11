@@ -5,6 +5,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QtGlobal>
 #include <atomic>
 #include <cstdint>
 #include <thread>
@@ -26,7 +27,8 @@ public:
     bool isConnected() const;
 
 signals:
-    void messageReceived(const QString& line);
+    void messageArrived(const QString& line, qint64 timestamp, int senderId,
+                        unsigned int sequence);
     void clientLeft(const QString& reason);
     void sendFailed(const QString& reason);
 
