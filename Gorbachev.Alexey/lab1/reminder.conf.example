@@ -1,0 +1,12 @@
+# DATE       TIME   [REPEAT_FLAG] MESSAGE
+# One-time reminder:
+2026-12-31 18:30 Submit the operating systems lab
+
+# Every hour:
+2026-12-05 14:00 -h Drink water
+
+# Every day:
+2026-12-05 20:00 -d Review lecture notes
+
+# Every week:
+2026-12-05 09:00 -w Back up important files
