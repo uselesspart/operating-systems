@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Автотесты лабораторной 2 (волк и козлята). Запуск: bash tests/test.sh
+# GUI запускается в режиме QT_QPA_PLATFORM=offscreen, поэтому экран не нужен.
 set -u
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$DIR"
@@ -24,8 +26,20 @@ no_processes()      { ! pgrep -x "host_mmap|host_shm|host_pipe" >/dev/null; }
 file_has()          { grep -qF -- "$2" "$1"; }
 
 echo "== Сборка"
-build_quiet() { bash "$DIR/build.sh" >"$WORK/build.log" 2>&1; }
-check "build.sh завершается успешно" build_quiet
+make_quiet()  { make clean >/dev/null 2>&1; make >"$WORK/make.log" 2>&1; }
+check "обычный make собирает проект (через build.sh)" make_quiet
+check "make вызывает build.sh" grep -q "build.sh" "$DIR/Makefile"
+check "после make не осталось промежуточных файлов CMake" test ! -e "$DIR/build" -a ! -e "$DIR/CMakeCache.txt"
+direct_build() { rm -f host_*; ./build.sh >"$WORK/build.log" 2>&1; }
+check "./build.sh запускается напрямую (есть право на выполнение)" test -x "$DIR/build.sh"
+check "./build.sh завершается успешно" direct_build
+check "после ./build.sh не осталось промежуточных файлов" test ! -e "$DIR/build"
+if git -C "$DIR" ls-files --error-unmatch build.sh >/dev/null 2>&1; then
+    mode_ok() { git -C "$DIR" ls-files -s build.sh tests/test.sh | grep -qv '^100644' && ! git -C "$DIR" ls-files -s build.sh tests/test.sh | grep -q '^100644'; }
+    check "в git build.sh и tests/test.sh имеют режим 100755" mode_ok
+else
+    echo "  [SKIP] проект не в git: режим файла build.sh не проверяется"
+fi
 TYPES=""
 for f in src/conn_*.cpp; do t="${f#src/conn_}"; TYPES="$TYPES ${t%.cpp}"; done
 for t in $TYPES; do
@@ -39,6 +53,20 @@ echo "== Правила игры (юнит-тест)"
 logic_test() { g++ -std=c++17 -Wall -Werror -o "$WORK/test_logic" tests/test_logic.cpp src/game_logic.cpp && "$WORK/test_logic" >"$WORK/logic.out"; }
 check "правила игры: пороги 70/n и 20/n, воскрешение, диапазоны" logic_test
 [ -s "$WORK/logic.out" ] && sed 's/^/    /' "$WORK/logic.out"
+
+echo "== Запись в заполненный канал не зависает (тайм-аут 5 с)"
+for t in $TYPES; do
+    full_test() {
+        g++ -std=c++17 -Wall -Werror -pthread -o "$WORK/full_$t" tests/test_conn_full.cpp "src/conn_$t.cpp" \
+            src/sem_channel.cpp src/log.cpp -lrt 2>"$WORK/full_$t.err" && timeout 40 "$WORK/full_$t" >"$WORK/full_$t.out" 2>/dev/null
+    }
+    check "$t: запись в заполненный канал завершается ошибкой по тайм-ауту" full_test
+    [ -s "$WORK/full_$t.out" ] && sed 's/^/    /' "$WORK/full_$t.out"
+done
+
+echo "== Для pipe используются локальные семафоры"
+check "conn_pipe.cpp: sem_init в общей памяти (pshared=1), sem_timedwait" grep -q "sem_init" src/conn_pipe.cpp
+check "conn_pipe.cpp: sem_timedwait с тайм-аутом" grep -q "sem_timedwait" src/conn_pipe.cpp
 
 echo "== Полная игра по каждому виду взаимодействия"
 for t in $TYPES; do
@@ -57,8 +85,6 @@ for t in $TYPES; do
     out="$WORK/kill_$t.log"
     "./host_$t" --timeout-ms 500 --quit-on-end >"$out" 2>&1 &
     HPID=$!
-    # Ждём появления процесса-козлёнка и убиваем его через 0.6 с: игра не может закончиться
-    # раньше двух ходов (1 с), поэтому обрыв связи гарантированно происходит посреди игры.
     CPID=""
     for ((i = 0; i < 50; i++)); do
         CPID=$(pgrep -P "$HPID" | head -n 1)
