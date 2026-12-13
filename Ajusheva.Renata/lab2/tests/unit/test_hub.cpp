@@ -55,6 +55,8 @@ TEST(hub_public_post_reaches_everybody_after_settle) {
     CHECK(hub.release(kStart + 100).forHost.empty());
     CHECK(hub.take(2).posts.empty());
 
+    hub.confirmThrough(1, kStart + 10);
+    hub.confirmThrough(2, kStart + 10);
     const Released released = hub.release(kStart + 10 + 400);
     CHECK_EQ(texts(released.forHost), std::vector<std::string>{"всем"});
     CHECK_EQ(texts(hub.take(1).posts), std::vector<std::string>{"всем"});
@@ -101,20 +103,27 @@ TEST(hub_orders_by_sending_time_not_by_arrival) {
     CHECK(hub.submit(2, {kEveryone, kStart + 300, "второе"}, kStart + 310).ok);
     CHECK(hub.submit(1, {kEveryone, kStart + 100, "первое"}, kStart + 320).ok);
     CHECK(hub.submit(kHostId, {kEveryone, kStart + 200, "среднее"}, kStart + 330).ok);
+    hub.confirmThrough(1, kStart + 330);
+    hub.confirmThrough(2, kStart + 330);
     hub.release(kStart + 1000);
     CHECK_EQ(texts(hub.take(1).posts), (std::vector<std::string>{"первое", "среднее", "второе"}));
 }
 
-TEST(hub_late_post_never_goes_before_released_ones) {
+TEST(hub_waits_for_delayed_sender_and_preserves_send_time) {
     Hub hub(kSettle);
     seatTwo(hub);
-    CHECK(hub.submit(1, {kEveryone, kStart + 500, "раньше выпущено"}, kStart + 500).ok);
-    hub.release(kStart + 1000);
-    const Accepted late = hub.submit(2, {kEveryone, kStart + 100, "опоздало"}, kStart + 1001);
+    CHECK(hub.submit(1, {kEveryone, kStart + 500, "second"}, kStart + 500).ok);
+    hub.confirmThrough(1, kStart + 500);
+    CHECK(hub.release(kStart + 1000).forHost.empty());
+    CHECK(hub.take(1).posts.empty());
+    const Accepted late = hub.submit(2, {kEveryone, kStart + 100, "first"}, kStart + 1001);
     CHECK(late.ok);
-    CHECK(late.post.sentAt >= kStart + 500);
-    hub.release(kStart + 3000);
-    CHECK_EQ(texts(hub.take(2).posts), (std::vector<std::string>{"раньше выпущено", "опоздало"}));
+    CHECK_EQ(late.post.sentAt, kStart + 100);
+    hub.confirmThrough(2, kStart + 1001);
+    const std::vector<std::string> expected{"first", "second"};
+    CHECK_EQ(texts(hub.release(kStart + 3000).forHost), expected);
+    CHECK_EQ(texts(hub.take(1).posts), expected);
+    CHECK_EQ(texts(hub.take(2).posts), expected);
 }
 
 TEST(hub_future_timestamps_are_clamped) {
