@@ -53,6 +53,7 @@ std::string Hub::join(int id, pid_t pid, const std::string& wanted, Millis now) 
     seat.pid = pid;
     seat.name = name;
     seat.lastSpoke = now;
+    seat.confirmedThrough = now;
     seats_[id] = std::move(seat);
     ++rosterStamp_;
     noteOthers(id, name + " (" + std::to_string(id) + ") вошёл в чат");
@@ -106,6 +107,9 @@ std::uint64_t Hub::rosterStamp() const {
 
 Accepted Hub::submit(int from, const Draft& draft, Millis now) {
     std::lock_guard<std::mutex> lock(mutex_);
+    if (now < 0) {
+        now = wallMs();
+    }
     Accepted result;
     const auto sender = nameLocked(from);
     if (!sender) {
@@ -133,7 +137,7 @@ Accepted Hub::submit(int from, const Draft& draft, Millis now) {
 
     Post post;
     post.seq = nextSeq_++;
-    post.sentAt = std::max(watermark_, draft.sentAt > 0 ? std::min(draft.sentAt, now) : now);
+    post.sentAt = draft.sentAt > 0 ? std::min(draft.sentAt, now) : now;
     post.from = from;
     post.to = draft.to;
     post.fromName = *sender;
@@ -150,6 +154,12 @@ Accepted Hub::submit(int from, const Draft& draft, Millis now) {
     return result;
 }
 
+void Hub::confirmThrough(int id, Millis stamp) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto& confirmed = seats_.at(id).confirmedThrough;
+    confirmed = std::max(confirmed, stamp);
+}
+
 void Hub::deliver(int id, const Post& post) {
     const auto found = seats_.find(id);
     if (found != seats_.end()) {
@@ -160,7 +170,10 @@ void Hub::deliver(int id, const Post& post) {
 Released Hub::release(Millis now) {
     std::lock_guard<std::mutex> lock(mutex_);
     Released result;
-    const Millis border = now - static_cast<Millis>(settle_.count());
+    Millis border = now - static_cast<Millis>(settle_.count());
+    for (const auto& entry : seats_) {
+        border = std::min(border, entry.second.confirmedThrough);
+    }
     const auto due = std::stable_partition(waiting_.begin(), waiting_.end(),
                                            [border](const Post& post) { return post.sentAt <= border; });
     std::vector<Post> ready(waiting_.begin(), due);
@@ -168,7 +181,6 @@ Released Hub::release(Millis now) {
     std::sort(ready.begin(), ready.end(), earlier);
 
     for (const Post& post : ready) {
-        watermark_ = std::max(watermark_, post.sentAt);
         if (!post.isPrivate()) {
             for (auto& [id, seat] : seats_) {
                 seat.inbox.push_back(post);

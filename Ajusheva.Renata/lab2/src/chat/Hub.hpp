@@ -54,7 +54,8 @@ class Hub {
     std::vector<Member> roster() const;
     std::uint64_t rosterStamp() const;
 
-    Accepted submit(int from, const Draft& draft, Millis now);
+    Accepted submit(int from, const Draft& draft, Millis now = -1);
+    void confirmThrough(int id, Millis stamp);
     Released release(Millis now);
     Batch take(int id);
     std::vector<Silent> silentFor(Millis now, std::chrono::milliseconds limit) const;
@@ -64,6 +65,7 @@ class Hub {
         pid_t pid = 0;
         std::string name;
         Millis lastSpoke = 0;
+        Millis confirmedThrough = 0;
         std::deque<Post> inbox;
         std::deque<std::string> notes;
     };
@@ -77,7 +79,6 @@ class Hub {
     mutable std::mutex mutex_;
     std::map<int, Seat> seats_;
     std::vector<Post> waiting_;
-    Millis watermark_ = 0;
     std::uint64_t nextSeq_ = 1;
     std::uint64_t rosterStamp_ = 1;
 };
