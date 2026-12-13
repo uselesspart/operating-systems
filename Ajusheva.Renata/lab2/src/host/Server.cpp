@@ -107,7 +107,7 @@ void Server::stop() {
 }
 
 void Server::say(int to, const std::string& text) {
-    const Accepted accepted = hub_.submit(kHostId, {to, wallMs(), text}, wallMs());
+    const Accepted accepted = hub_.submit(kHostId, {to, 0, text});
     if (!accepted.ok) {
         status("Сообщение хоста не отправлено: " + accepted.error);
         return;
@@ -170,6 +170,7 @@ void Server::serve(Session& session) {
 
     packets::Reply welcome;
     welcome.answer = packets::Answer::Welcome;
+    Millis previousReply = wallMs();
     if (!answer(session, std::move(welcome))) {
         finish(session, "не удалось отправить приветствие");
         return;
@@ -182,6 +183,12 @@ void Server::serve(Session& session) {
             return;
         }
         accept(session, request->drafts);
+        // A short batch drained the client queue. New input can only be read
+        // after the preceding reply. A full batch may leave older drafts queued.
+        const Millis confirmed = request->drafts.size() < kDraftsPerRequest
+                                     ? previousReply
+                                     : request->drafts.back().sentAt;
+        hub_.confirmThrough(session.id, confirmed);
         if (request->ask == packets::Ask::Bye) {
             packets::Reply bye;
             bye.answer = packets::Answer::Closed;
@@ -198,6 +205,7 @@ void Server::serve(Session& session) {
             finish(session, "хост завершает работу");
             return;
         }
+        previousReply = wallMs();
         if (!answer(session, packets::Reply{})) {
             finish(session, "канал закрыт");
             return;
