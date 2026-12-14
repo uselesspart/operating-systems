@@ -9,8 +9,10 @@
 
 constexpr int kTimeoutSec = 5;
 constexpr int kWolfInputMs = 3000;
+constexpr int kRoundStartWaitSec = kWolfInputMs / 1000 + kTimeoutSec;
 
 struct Shared {
+    sem_t roundStart;
     sem_t hostCanRead;
     sem_t goatCanRead;
 };

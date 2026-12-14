@@ -19,13 +19,14 @@ Shared* createShared() {
     void* mem = mmap(nullptr, sizeof(Shared), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (mem == MAP_FAILED) throw std::runtime_error(std::string("mmap: ") + std::strerror(errno));
     auto* shared = static_cast<Shared*>(mem);
-    if (sem_init(&shared->hostCanRead, 1, 0) < 0 || sem_init(&shared->goatCanRead, 1, 0) < 0) {
+    if (sem_init(&shared->roundStart, 1, 0) < 0 || sem_init(&shared->hostCanRead, 1, 0) < 0 || sem_init(&shared->goatCanRead, 1, 0) < 0) {
         throw std::runtime_error(std::string("sem_init: ") + std::strerror(errno));
     }
     return shared;
 }
 
 void destroyShared(Shared* shared) {
+    sem_destroy(&shared->roundStart);
     sem_destroy(&shared->hostCanRead);
     sem_destroy(&shared->goatCanRead);
     munmap(shared, sizeof(Shared));

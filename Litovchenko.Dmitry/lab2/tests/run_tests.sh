@@ -55,8 +55,8 @@ for t in $TYPES; do
     pid=$!; sleep 0.5
     goat=$(pgrep -P $pid)
     kill -STOP $pid
-    if wait_exit "$goat" 10 && grep -q 'волк не ответил за 8 с' "$OUT/log"; then
-        ok "$t: frozen wolf -> goat exits after 3 + 5 s"; else fail "$t: frozen wolf -> goat exits after 3 + 5 s"; fi
+    if wait_exit "$goat" 10 && grep -qE 'волк не (ответил за 5|начал раунд за 8) с' "$OUT/log"; then
+        ok "$t: frozen wolf -> goat exits after 5 s (reply) or 3 + 5 s (planned wolf input)"; else fail "$t: frozen wolf -> goat exits after 5 s (reply) or 3 + 5 s (planned wolf input)"; fi
     kill -9 $pid; wait $pid 2> /dev/null
     rm -f /tmp/wolf_${pid}_* /tmp/wolf_${pid}.sock
 

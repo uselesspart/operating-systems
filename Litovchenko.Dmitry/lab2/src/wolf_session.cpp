@@ -40,6 +40,7 @@ int WolfSession::run(int maxRounds, const std::atomic<bool>& stop) {
         }
         WolfChoice wolf = cb_.wolfNumber(round);
         if (stop) continue;
+        sem_post(&shared_->roundStart);
 
         GoatMsg msg{};
         if (!waitSem(&shared_->hostCanRead)) {
@@ -76,6 +77,7 @@ int WolfSession::run(int maxRounds, const std::atomic<bool>& stop) {
 bool WolfSession::endGame() {
     GoatMsg msg{};
     WolfMsg reply{0, 1};
+    sem_post(&shared_->roundStart);
     if (!waitSem(&shared_->hostCanRead) || !conn_->Read(&msg, sizeof(msg)) ||
         !conn_->Write(&reply, sizeof(reply))) {
         status("козлёнок не ответил при завершении игры");

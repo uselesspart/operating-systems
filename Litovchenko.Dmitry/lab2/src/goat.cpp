@@ -13,15 +13,18 @@ int runGoat(Shared* shared, int id, unsigned seed) {
         std::mt19937 rng(seed);
         bool alive = true;
         for (;;) {
+            if (!waitSem(&shared->roundStart, kRoundStartWaitSec)) {
+                logMsg("волк не начал раунд за %d с (ввод числа + таймаут), завершаюсь", kRoundStartWaitSec);
+                return 2;
+            }
             GoatMsg msg{std::uniform_int_distribution<int>(1, alive ? 100 : 50)(rng)};
             if (!conn.Write(&msg, sizeof(msg))) {
                 logMsg("не удалось отправить число, волк недоступен");
                 return 1;
             }
             sem_post(&shared->hostCanRead);
-            const int replyTimeout = kWolfInputMs / 1000 + kTimeoutSec;
-            if (!waitSem(&shared->goatCanRead, replyTimeout)) {
-                logMsg("волк не ответил за %d с (ввод числа + таймаут), завершаюсь", replyTimeout);
+            if (!waitSem(&shared->goatCanRead)) {
+                logMsg("волк не ответил за %d с, завершаюсь", kTimeoutSec);
                 return 2;
             }
             WolfMsg reply{};
