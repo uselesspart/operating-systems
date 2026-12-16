@@ -1,0 +1,12 @@
+# The executable produced by build.sh.
+lab1daemon
+
+# A local copy of the configuration file.
+lab1.conf
+
+# Python bytecode of the component tests.
+__pycache__/
+*.pyc
+
+# build.sh removes its temporary directory itself; this is only a safety net.
+build/

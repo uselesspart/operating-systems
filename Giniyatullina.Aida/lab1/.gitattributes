@@ -1,0 +1,7 @@
+# The daemon is built and run on Linux, so the sources and scripts must keep
+# LF endings whatever platform the repository is cloned on.
+* text=auto eol=lf
+
+# Shell scripts have to stay executable.
+build.sh text eol=lf
+run_tests.sh text eol=lf

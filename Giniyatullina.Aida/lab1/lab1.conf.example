@@ -1,0 +1,11 @@
+# Configuration of the lab1 daemon.
+#
+# Every non-comment line has the form:
+#     folder1 folder2 time
+#
+# Relative paths are resolved against the directory of this file.
+
+incoming archive 30
+
+# A path with spaces can be wrapped in double quotes.
+# "/tmp/source dir" /tmp/target 120
