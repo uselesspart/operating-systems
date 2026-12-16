@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BUILD_DIR="$ROOT/.build"
+rm -rf "$BUILD_DIR"
+cmake -S "$ROOT" -B "$BUILD_DIR"
+cmake --build "$BUILD_DIR" --parallel
