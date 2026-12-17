@@ -1,0 +1,5 @@
+# The project is built and run on Linux, so scripts must keep LF endings.
+* text=auto eol=lf
+
+build.sh text eol=lf
+run_tests.sh text eol=lf

@@ -1,0 +1,8 @@
+# The executables produced by build.sh (only in the project root).
+/host_*
+/client_*
+
+# CMake and Python artifacts.
+build/
+__pycache__/
+*.pyc
