@@ -1,0 +1,4 @@
+bin/
+*.pid
+*.lock
+__pycache__/
