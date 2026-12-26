@@ -1,0 +1,46 @@
+cmake_minimum_required(VERSION 3.16)
+project(lab2_chat CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_AUTOMOC ON)
+
+add_compile_definitions(_GNU_SOURCE)
+add_compile_options(-Wall -Werror)
+
+find_package(Qt6 COMPONENTS Widgets QUIET)
+if(NOT Qt6_FOUND)
+    find_package(Qt5 COMPONENTS Widgets REQUIRED)
+    set(QT_WIDGETS Qt5::Widgets)
+else()
+    set(QT_WIDGETS Qt6::Widgets)
+endif()
+
+file(GLOB ALL_SOURCES CONFIGURE_DEPENDS src/*.cpp)
+file(GLOB ALL_HEADERS CONFIGURE_DEPENDS include/*.h)
+
+set(CONN_SOURCES "")
+set(CORE_SOURCES "")
+foreach(src IN LISTS ALL_SOURCES)
+    get_filename_component(fname "${src}" NAME)
+    if(fname MATCHES "^conn_.*\\.cpp$")
+        list(APPEND CONN_SOURCES "${src}")
+    elseif(fname STREQUAL "host.cpp")
+    else()
+        list(APPEND CORE_SOURCES "${src}")
+    endif()
+endforeach()
+
+add_library(chat_core STATIC ${CORE_SOURCES} ${ALL_HEADERS})
+target_include_directories(chat_core PUBLIC include)
+target_link_libraries(chat_core PUBLIC ${QT_WIDGETS})
+
+foreach(conn_source IN LISTS CONN_SOURCES)
+    get_filename_component(code "${conn_source}" NAME_WE)
+    string(REGEX REPLACE "^conn_" "" code "${code}")
+    add_executable(host_${code} src/host.cpp "${conn_source}")
+    target_link_libraries(host_${code} PRIVATE chat_core)
+    set_target_properties(host_${code} PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR})
+endforeach()
